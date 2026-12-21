@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "h2a_playbook": {
+      "command": "node",
+      "args": ["./mcp/server.mjs"]
+    }
+  }
+}

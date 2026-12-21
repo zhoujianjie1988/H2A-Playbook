@@ -1,0 +1,54 @@
+{
+  "name": "h2a-playbook",
+  "version": "1.0.0",
+  "description": "H2A-Playbook: Self-evolving Human↔Agent & Agent↔Agent collaboration playbook plugin for Orca (3-pane desktop, progressive mobile cards, 6-tool local MCP, evolvable POLICY.md, Git snapshots).",
+  "license": "MIT",
+  "author": "zhoujianjie1988",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhoujianjie1988/H2A-Playbook.git"
+  },
+  "homepage": "https://github.com/zhoujianjie1988/H2A-Playbook#readme",
+  "bugs": {
+    "url": "https://github.com/zhoujianjie1988/H2A-Playbook/issues"
+  },
+  "bin": {
+    "h2a-playbook": "./bin/exp-cli.mjs",
+    "h2a-playbook-card": "./bin/render-card.mjs",
+    "h2a-playbook-mcp": "./mcp/server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "orca-plugin.json",
+    "src",
+    "mcp",
+    "bin",
+    "kit",
+    "bot",
+    "skills",
+    "scripts",
+    ".claude-plugin",
+    ".codex-plugin",
+    ".mcp.json",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test tests/mcp-cli.test.mjs",
+    "setup:bot": "node scripts/setup-bot.mjs"
+  },
+  "keywords": [
+    "h2a",
+    "human-agent-collaboration",
+    "multi-agent",
+    "playbook",
+    "orca-plugin",
+    "mcp",
+    "skills",
+    "local-first"
+  ]
+}

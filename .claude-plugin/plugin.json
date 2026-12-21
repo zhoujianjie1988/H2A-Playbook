@@ -1,0 +1,16 @@
+{
+  "name": "h2a-playbook",
+  "displayName": "H2A-Playbook",
+  "version": "1.0.0",
+  "description": "Self-evolving Human↔Agent & Agent↔Agent collaboration playbook with 6 zero-dependency local MCP tools, H2A Skill, two-layer Charter + POLICY.md governance, and Git snapshot rollback.",
+  "author": {
+    "name": "zhoujianjie1988"
+  },
+  "skills": "./skills",
+  "mcpServers": {
+    "h2a_playbook": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/server.mjs"]
+    }
+  }
+}

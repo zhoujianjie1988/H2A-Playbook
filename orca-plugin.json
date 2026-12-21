@@ -1,0 +1,91 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "h2a-playbook",
+  "name": "H2A-Playbook（人机协同经验库）",
+  "version": "1.0.0",
+  "description": "自进化人机（H↔A）与多智能体（A↔A）协同经验活手册：桌面三栏（极简管理 + 宽屏审阅编辑 + 对话自动锚定）、手机渐进增强卡片、6 工具零依赖本地 MCP、POLICY.md 策略层、每周自动整理开关与 Git 快照可回滚。",
+  "engines": {
+    "orca": ">=1.4.291"
+  },
+  "main": "src/worker.ts",
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "notifications:show" },
+    { "kind": "settings:own" },
+    { "kind": "storage:own" },
+    { "kind": "automation:read" },
+    { "kind": "automation:write" }
+  ],
+  "contributes": {
+    "panels": [
+      {
+        "id": "h2a-playbook",
+        "title": "H2A 经验库",
+        "icon": "book",
+        "entry": "src/panel.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "exp-editor",
+        "title": "经验卡审阅",
+        "extensions": [".md"],
+        "entry": "src/editor.html",
+        "priority": "option",
+        "contentKind": "text",
+        "frame": "isolated"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "exp-summary",
+        "text": "H2A: --",
+        "icon": "book",
+        "tone": "neutral",
+        "tooltip": "点击刷新 H2A 经验库统计",
+        "command": "h2a.refresh"
+      }
+    ],
+    "commands": [
+      {
+        "id": "h2a.refresh",
+        "title": "H2A-Playbook: 刷新经验库"
+      }
+    ],
+    "settings": [
+      {
+        "key": "experienceDir",
+        "title": "经验库目录",
+        "description": "留空时默认使用 ~/.orca/experience（独立于 Obsidian Vault）。",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "botName",
+        "title": "治理 Bot 名称",
+        "description": "负责对比融合入库与每周自动重构的 Orca Bot 名称，默认「经验总结」。",
+        "type": "string",
+        "default": "经验总结"
+      },
+      {
+        "key": "defaultAgent",
+        "title": "每周自动整理 Agent",
+        "description": "面板一键开启每周自动整理时使用的 Agent。",
+        "type": "string",
+        "default": "antigravity",
+        "enum": ["antigravity", "codex", "claude"],
+        "enumLabels": ["Antigravity", "Codex", "Claude Code"]
+      }
+    ],
+    "mcpServers": [
+      {
+        "name": "h2a_playbook",
+        "command": "node",
+        "args": ["mcp/server.mjs"]
+      }
+    ]
+  }
+}
