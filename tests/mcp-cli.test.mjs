@@ -129,7 +129,10 @@ test('bin/exp-cli.mjs and bin/render-card.mjs work identically standalone', () =
     );
     assert.equal(cardOut.ok, true);
     assert.ok(fs.existsSync(cardOut.filePath));
-    assert.ok(fs.readFileSync(cardOut.filePath, 'utf8').includes('<details class="exp-card-fold"'));
+    const cardHtml = fs.readFileSync(cardOut.filePath, 'utf8');
+    assert.ok(cardHtml.includes('<details class="exp-card-fold"'));
+    assert.ok(cardHtml.includes('@media (max-width: 430px)'));
+    assert.equal(cardHtml.includes('富文本'), false);
   } finally {
     fs.rmSync(expDir, { recursive: true, force: true });
     fs.rmSync(scratchDir, { recursive: true, force: true });

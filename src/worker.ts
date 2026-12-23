@@ -4,11 +4,13 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import type { Disposable, OrcaWorkerApi } from 'orca/worker';
 import {
+  BRIDGE_DIR_NAME,
   ensureBridgeFile,
   isPathInsideDir,
   readActiveContext,
   saveActiveContext,
   syncAllBridgesInRoot,
+  syncAllBridgesToSourceInRoot,
   syncSourceToBridge,
 } from './core/bridge.mjs';
 import {
@@ -42,6 +44,8 @@ const WEEKLY_PROMPT =
 
 let activeWatchTimer: ReturnType<typeof setTimeout> | null = null;
 let activeWatchers: fs.FSWatcher[] = [];
+const bridgeWatchers = new Map<string, fs.FSWatcher>();
+const bridgeWatchTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let activeDisposables: Disposable[] = [];
 let activeCardId = '';
 const trackedBridgeRoots = new Set<string>();
@@ -93,6 +97,41 @@ function syncAllTrackedBridges(): void {
     } catch {
       // ignore
     }
+  }
+}
+
+function trackBridgeRoot(orca: OrcaWorkerApi, bridgeRoot: string): void {
+  if (!bridgeRoot) return;
+  const absRoot = path.resolve(bridgeRoot);
+  trackedBridgeRoots.add(absRoot);
+  if (process.env.NODE_TEST_CONTEXT || bridgeWatchers.has(absRoot)) return;
+  const bridgeDir = path.join(absRoot, BRIDGE_DIR_NAME);
+  try {
+    fs.mkdirSync(bridgeDir, { recursive: true });
+    const watcher = fs.watch(bridgeDir, () => {
+      const prev = bridgeWatchTimers.get(absRoot);
+      if (prev) clearTimeout(prev);
+      const timer = setTimeout(() => {
+        bridgeWatchTimers.delete(absRoot);
+        void (async () => {
+          try {
+            const res = syncAllBridgesToSourceInRoot(absRoot);
+            if (res.updatedCount > 0) {
+              const { expDir } = await readPluginSettings(orca);
+              await updateStatusBar(orca, expDir);
+              postUpdated(orca);
+            }
+          } catch {
+            // ignore
+          }
+        })();
+      }, 180);
+      bridgeWatchTimers.set(absRoot, timer);
+    });
+    watcher.unref?.();
+    bridgeWatchers.set(absRoot, watcher);
+  } catch {
+    // ignore
   }
 }
 
@@ -176,7 +215,9 @@ async function pickFocusedBridgeWorkspace(
     }
 
     if (focusedId) {
-      const focused = pool.find((ws) => ws.id === focusedId && ws.path);
+      const focused =
+        pool.find((ws) => ws.id === focusedId && ws.path) ||
+        workspaces.find((ws) => ws.id === focusedId && ws.path);
       if (focused) return { id: focused.id, path: focused.path };
     }
 
@@ -383,23 +424,22 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
       const card = found.card;
       const ws = await pickFocusedBridgeWorkspace(orca, expDir);
+      const bridgeRoot = ws?.path || expDir;
       let openPath = card.filePath;
       let bridged = false;
 
-      if (ws && !isPathInsideDir(card.filePath, ws.path)) {
-        try {
-          const bridge = ensureBridgeFile({
-            bridgeRoot: ws.path,
-            sourcePath: card.filePath,
-            id: card.id,
-            title: card.title,
-          });
-          openPath = bridge.bridgePath;
-          bridged = true;
-          trackedBridgeRoots.add(ws.path);
-        } catch (err) {
-          orca.log(`ensureBridgeFile failed: ${err instanceof Error ? err.message : String(err)}`);
-        }
+      try {
+        const bridge = ensureBridgeFile({
+          bridgeRoot,
+          sourcePath: card.filePath,
+          id: card.id,
+          title: card.title,
+        });
+        openPath = bridge.bridgePath;
+        bridged = true;
+        trackBridgeRoot(orca, bridgeRoot);
+      } catch (err) {
+        orca.log(`ensureBridgeFile failed: ${err instanceof Error ? err.message : String(err)}`);
       }
 
       saveActiveContext(expDir, card);
@@ -479,7 +519,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       const { expDir } = await readPluginSettings(orca);
       const ctx = readActiveContext(expDir);
       const id = activeCardId || ctx?.id || '';
-      return { id, title: ctx?.id === id ? ctx?.title : undefined };
+      return ctx?.id === id && ctx?.title ? { id, title: ctx.title } : { id };
     })
   );
 
@@ -507,7 +547,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         botName,
         defaultAgent,
         botReady: bot.ready,
-        botReason: bot.reason,
+        ...(bot.reason ? { botReason: bot.reason } : {}),
         automation,
       };
     })
@@ -580,6 +620,19 @@ export function deactivate(): void {
     clearTimeout(activeWatchTimer);
     activeWatchTimer = null;
   }
+  for (const timer of bridgeWatchTimers.values()) {
+    clearTimeout(timer);
+  }
+  bridgeWatchTimers.clear();
+  for (const w of bridgeWatchers.values()) {
+    try {
+      w.close();
+    } catch {
+      // ignore
+    }
+  }
+  bridgeWatchers.clear();
+  trackedBridgeRoots.clear();
   for (const w of activeWatchers) {
     try {
       w.close();

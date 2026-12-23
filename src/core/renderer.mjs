@@ -823,9 +823,9 @@ html, body {
   border: 1px solid var(--border, rgba(24,24,27,0.18));
   background: var(--secondary, #ededf0);
   color: var(--secondary-foreground, #18181b);
-  border-radius: 8px;
-  padding: 5px 11px;
-  min-height: 34px;
+  border-radius: 999px;
+  padding: 6px 12px;
+  min-height: 36px;
   font-size: 12px;
   font-weight: 600;
   font-family: inherit;
@@ -833,7 +833,10 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  white-space: nowrap;
+  white-space: normal;
+  text-align: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .exp-cmd:hover { background: var(--accent, #e4e4e7); color: var(--accent-foreground, #18181b); }
 .exp-cmd-sm { min-height: 29px; padding: 3px 9px; font-size: 11.5px; }
@@ -929,6 +932,23 @@ pre.exp-stat {
 }
 .exp-empty { font-size: 13px; color: var(--muted-foreground, #52525b); padding: 8px 4px; text-align: center; }
 .exp-detail-wrap { display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 430px) {
+  .exp-sec-head,
+  .exp-cat-head,
+  .exp-copy-bar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .exp-cmd {
+    min-height: 38px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+  }
+  .exp-cmd-sm {
+    min-height: 32px;
+    padding: 4px 10px;
+  }
+}
 `;
 
 const CARD_JS = `

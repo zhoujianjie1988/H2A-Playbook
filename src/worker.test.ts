@@ -3,7 +3,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing';
-import { ensureGitExclude, readActiveContext } from './core/bridge.mjs';
+import {
+  BRIDGE_DIR_NAME,
+  ensureBridgeFile,
+  ensureGitExclude,
+  readActiveContext,
+  syncBridgeToSource,
+  syncSourceToBridge,
+} from './core/bridge.mjs';
 import { DEFAULT_KIT_DIR, formatAnchoredOptimizationMessage, initStoreIfNeeded, sendToExperienceBot } from './core/store.mjs';
 import * as workerModule from './worker';
 
@@ -195,7 +202,8 @@ test('exp.openEditor builds git-excluded bridge for regular repo and linked work
   const opened = await activeWorker.request('exp.openEditor', { id: 'EXP-001' });
   assert.equal(opened.ok, true);
   assert.equal(opened.bridged, true);
-  assert.ok(opened.path && fs.existsSync(opened.path));
+  assert.ok(opened.path && opened.path.endsWith('.h2a') && fs.existsSync(opened.path));
+  assert.ok(opened.sourcePath && opened.sourcePath.endsWith('.md'));
   assert.equal(execFileSync('git', ['-C', wsDir, 'status', '--short'], { encoding: 'utf8' }).trim(), '');
   assert.equal(readActiveContext(expDir)?.id, 'EXP-001');
 
@@ -213,6 +221,96 @@ test('exp.openEditor builds git-excluded bridge for regular repo and linked work
   execFileSync('git', ['-C', wsDir, 'worktree', 'add', '-b', 'wt-check', wtDir]);
   assert.equal(ensureGitExclude(wtDir, '.wt-test/').ok, true);
   assert.ok(fs.readFileSync(path.join(wsDir, '.git', 'info', 'exclude'), 'utf8').includes('.wt-test/'));
+
+  assert.deepEqual(activeWorker.refusals, []);
+});
+
+test('A1 .h2a bridge works when workspace IS expDir, cleans stale .md mirrors, and syncs .h2a <-> .md bidirectionally', async () => {
+  const expDir = mkTmp('h2a-a1-exp-');
+  initStoreIfNeeded(expDir, DEFAULT_KIT_DIR);
+
+  const cardsDir = path.join(expDir, 'cards');
+  const exp1File = fs.readdirSync(cardsDir).find((f) => f.startsWith('EXP-001'))!;
+  const realSourcePath = path.join(cardsDir, exp1File);
+
+  // Seed a stale legacy .md mirror + stale .bridge-map.json entry inside .experience-bridge/
+  const bridgeDir = path.join(expDir, BRIDGE_DIR_NAME);
+  fs.mkdirSync(bridgeDir, { recursive: true });
+  const staleMdMirror = path.join(bridgeDir, 'EXP-001_旧镜像.md');
+  fs.writeFileSync(staleMdMirror, '# stale mirror\n', 'utf8');
+  fs.writeFileSync(
+    path.join(bridgeDir, '.bridge-map.json'),
+    JSON.stringify(
+      {
+        version: 1,
+        entries: {
+          [staleMdMirror]: {
+            bridgePath: staleMdMirror,
+            sourcePath: realSourcePath,
+            id: 'EXP-001',
+            title: '旧镜像',
+            lastSyncedHash: 'stale',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        },
+      },
+      null,
+      2
+    ),
+    'utf8'
+  );
+
+  // Open when workspace IS expDir itself (no bypass — must still create .h2a bridge)
+  const host = mockHost({
+    settings: { experienceDir: expDir },
+    results: {
+      'workspace.list': {
+        workspaces: [{ id: 'ws-exp', kind: 'worktree', name: 'exp', path: expDir, branch: 'main', hostId: 'local' }],
+        truncated: false,
+      },
+      'workspace.readContext': { workspaceId: 'ws-exp', branch: 'main', displayName: 'exp', terminals: [] },
+    },
+  });
+  activeWorker = await mountWorker(workerModule, { host });
+
+  const opened = await activeWorker.request('exp.openEditor', { id: 'EXP-001' });
+  assert.equal(opened.ok, true);
+  assert.equal(opened.bridged, true);
+  assert.ok(opened.path && opened.path.endsWith('.h2a') && fs.existsSync(opened.path));
+  assert.equal(fs.existsSync(staleMdMirror), false, 'stale .md bridge mirror should be cleaned up');
+  assert.equal(fs.existsSync(realSourcePath), true, 'real source .md in cards/ must stay untouched');
+  assert.equal(execFileSync('git', ['-C', expDir, 'status', '--short'], { encoding: 'utf8' }).trim(), '');
+
+  const mapRaw = JSON.parse(fs.readFileSync(path.join(bridgeDir, '.bridge-map.json'), 'utf8'));
+  const entryKeys = Object.keys(mapRaw.entries);
+  assert.equal(entryKeys.length, 1);
+  assert.ok(entryKeys[0].endsWith('.h2a'));
+
+  // Bridge (.h2a) -> Source (.md)
+  const editedFromBridge = `${fs.readFileSync(opened.path, 'utf8')}\n- BIDIR_FROM_H2A\n`;
+  fs.writeFileSync(opened.path, editedFromBridge, 'utf8');
+  const b2s = syncBridgeToSource({ bridgeRoot: expDir, bridgePath: opened.path });
+  assert.equal(b2s.ok, true);
+  assert.equal(b2s.updated, true);
+  assert.ok(fs.readFileSync(realSourcePath, 'utf8').includes('BIDIR_FROM_H2A'));
+  // Second call with unchanged bridge is a clean no-op
+  const b2sNoop = syncBridgeToSource({ bridgeRoot: expDir, bridgePath: opened.path });
+  assert.equal(b2sNoop.updated, false);
+
+  // Source (.md) -> Bridge (.h2a)
+  const editedFromSource = `${fs.readFileSync(realSourcePath, 'utf8')}\n- BIDIR_FROM_MD\n`;
+  fs.writeFileSync(realSourcePath, editedFromSource, 'utf8');
+  const s2b = syncSourceToBridge({ bridgeRoot: expDir, sourcePath: realSourcePath });
+  assert.equal(s2b.ok, true);
+  assert.equal(s2b.updatedCount, 1);
+  assert.ok(fs.readFileSync(opened.path, 'utf8').includes('BIDIR_FROM_MD'));
+
+  // Re-ensuring with another untracked legacy .md file removes it safely inside .experience-bridge/
+  const extraStaleMd = path.join(bridgeDir, 'EXP-001_untracked.md');
+  fs.writeFileSync(extraStaleMd, '# orphan\n', 'utf8');
+  ensureBridgeFile({ bridgeRoot: expDir, sourcePath: realSourcePath, id: 'EXP-001', title: '测试' });
+  assert.equal(fs.existsSync(extraStaleMd), false);
+  assert.equal(fs.existsSync(realSourcePath), true);
 
   assert.deepEqual(activeWorker.refusals, []);
 });
@@ -250,4 +348,55 @@ test('sendToExperienceBot honors custom botName and falls back to _inbox/, ancho
   });
   assert.equal(fb.ok, true);
   assert.ok(fb.fallbackInboxPath && fs.existsSync(fb.fallbackInboxPath));
+});
+
+test('exp.openEditor stays in focused non-git Bot folder workspace and tolerates non-writable git exclude', async () => {
+  const expDir = mkTmp('h2a-focus-exp-');
+  const botFolderDir = mkTmp('h2a-focus-bot-');
+  const otherWorktreeDir = mkTmp('h2a-focus-other-');
+  initStoreIfNeeded(expDir, DEFAULT_KIT_DIR);
+
+  const host = mockHost({
+    settings: { experienceDir: expDir },
+    results: {
+      'workspace.list': {
+        workspaces: [
+          { id: 'ws-other', kind: 'worktree', name: 'other', path: otherWorktreeDir, branch: 'main', hostId: 'local' },
+          { id: 'ws-bot', kind: 'folder', name: 'bot', path: botFolderDir, branch: null, hostId: 'local' },
+        ],
+        truncated: false,
+      },
+      'workspace.readContext': { workspaceId: 'ws-bot', branch: '', displayName: 'bot', terminals: [] },
+    },
+  });
+  activeWorker = await mountWorker(workerModule, { host });
+
+  const opened = await activeWorker.request('exp.openEditor', { id: 'EXP-001' });
+  assert.equal(opened.ok, true);
+  assert.equal(opened.bridged, true);
+  assert.ok(opened.path && opened.path.endsWith('.h2a'));
+  const expectedBridgeDir = fs.realpathSync(path.join(botFolderDir, BRIDGE_DIR_NAME));
+  assert.ok(
+    fs.realpathSync(opened.path).startsWith(expectedBridgeDir + path.sep),
+    `expected bridge inside ${expectedBridgeDir}, got ${opened.path}`
+  );
+  assert.equal(fs.existsSync(path.join(otherWorktreeDir, BRIDGE_DIR_NAME)), false);
+
+  // Broken .git/info (file instead of directory) must not throw inside ensureGitExclude / ensureBridgeFile
+  const brokenGitDir = mkTmp('h2a-broken-git-');
+  fs.mkdirSync(path.join(brokenGitDir, '.git'), { recursive: true });
+  fs.writeFileSync(path.join(brokenGitDir, '.git', 'info'), 'not-a-directory', 'utf8');
+  const exRes = ensureGitExclude(brokenGitDir, `${BRIDGE_DIR_NAME}/`);
+  assert.equal(exRes.ok, false);
+  const exp1File = fs.readdirSync(path.join(expDir, 'cards')).find((f) => f.startsWith('EXP-001'))!;
+  const bridgeRes = ensureBridgeFile({
+    bridgeRoot: brokenGitDir,
+    sourcePath: path.join(expDir, 'cards', exp1File),
+    id: 'EXP-001',
+    title: '容错测试',
+  });
+  assert.equal(bridgeRes.bridged, true);
+  assert.ok(bridgeRes.bridgePath.endsWith('.h2a') && fs.existsSync(bridgeRes.bridgePath));
+
+  assert.deepEqual(activeWorker.refusals, []);
 });

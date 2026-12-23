@@ -5,6 +5,7 @@
   "name": "H2A-Playbook（人机协同经验库）",
   "version": "1.0.0",
   "description": "自进化人机（H↔A）与多智能体（A↔A）协同经验活手册：桌面三栏（极简管理 + 宽屏审阅编辑 + 对话自动锚定）、手机渐进增强卡片、6 工具零依赖本地 MCP、POLICY.md 策略层、每周自动整理开关与 Git 快照可回滚。",
+  "icon": "assets/icon.png",
   "engines": {
     "orca": ">=1.4.291"
   },
@@ -32,9 +33,10 @@
       {
         "id": "exp-editor",
         "title": "经验卡审阅",
-        "extensions": [".md"],
+        "icon": "assets/icon.png",
+        "extensions": [".h2a"],
         "entry": "src/editor.html",
-        "priority": "option",
+        "priority": "default",
         "contentKind": "text",
         "frame": "isolated"
       }
